@@ -25,7 +25,6 @@ import { HintText } from "@/components/base/input/hint-text";
 import { Input } from "@/components/base/input/input";
 import { toast } from "@/components/base/toast/toast";
 import {
-  DEFAULT_STAFF_PASSCODE,
   DEMO_AMBASSADOR_PRESETS,
   type DemoAmbassadorPreset,
   type PortalSession,
@@ -70,6 +69,7 @@ export function LoginGate({
   const [staffEmail, setStaffEmail] = useState("");
   const [staffCode, setStaffCode] = useState("");
   const [staffError, setStaffError] = useState<string | null>(null);
+  const [staffLoading, setStaffLoading] = useState(false);
 
   const applyPresetAmbassador = (preset: DemoAmbassadorPreset) => {
     setAmbName(preset.fullName);
@@ -111,7 +111,42 @@ export function LoginGate({
     toast.success(`Signed in as ${ambName.trim()}`);
   };
 
-  const handleStaffSubmit = (event: React.FormEvent) => {
+  const submitStaffLogin = async (payload: {
+    fullName: string;
+    email: string;
+    passcode: string;
+  }) => {
+    setStaffLoading(true);
+    setStaffError(null);
+    try {
+      const res = await fetch("/api/spn/staff-login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fullName: payload.fullName,
+          email: payload.email,
+          title: "Campaign Verification Lead",
+          passcode: payload.passcode,
+        }),
+      });
+      const json = (await res.json()) as {
+        error?: string;
+        session?: PortalSession;
+      };
+      if (!res.ok || !json.session) {
+        setStaffError(json.error ?? "Unable to verify staff passcode.");
+        return;
+      }
+      onSignIn(json.session);
+      toast.success("Signed in to Staff Workspace");
+    } catch {
+      setStaffError("Network error verifying staff login. Please try again.");
+    } finally {
+      setStaffLoading(false);
+    }
+  };
+
+  const handleStaffSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!staffName.trim()) {
       setStaffError("Enter your staff name.");
@@ -121,32 +156,23 @@ export function LoginGate({
       setStaffError("Enter a valid staff email address.");
       return;
     }
-    if (staffCode.trim() !== DEFAULT_STAFF_PASSCODE) {
-      setStaffError(
-        `Invalid staff access code. Use "${DEFAULT_STAFF_PASSCODE}".`,
-      );
+    if (!staffCode.trim()) {
+      setStaffError("Enter the staff access passcode.");
       return;
     }
-    setStaffError(null);
-    onSignIn({
-      role: "staff",
+    await submitStaffLogin({
       fullName: staffName.trim(),
       email: staffEmail.trim(),
-      title: "Campaign Verification Lead",
-      loggedInAt: new Date().toISOString(),
+      passcode: staffCode.trim(),
     });
-    toast.success("Signed in to Staff Workspace");
   };
 
-  const handleDemoStaffSignIn = () => {
-    onSignIn({
-      role: "staff",
+  const handleDemoStaffSignIn = async () => {
+    await submitStaffLogin({
       fullName: "SPN Campaign Desk",
       email: "campaigns@solarpowernigeria.ng",
-      title: "Campaign Verification Lead",
-      loggedInAt: new Date().toISOString(),
+      passcode: "SPN-STAFF-2026",
     });
-    toast.success("Signed in as Demo Staff");
   };
 
   return (
@@ -451,6 +477,7 @@ export function LoginGate({
                   type="button"
                   variant="secondary"
                   size="small"
+                  disabled={staffLoading}
                   onClick={handleDemoStaffSignIn}
                 >
                   1-Click Demo Staff
@@ -485,7 +512,7 @@ export function LoginGate({
                 isRequired
                 value={staffCode}
                 onChange={setStaffCode}
-                hint={`Demo passcode: ${DEFAULT_STAFF_PASSCODE}`}
+                hint="Verified securely on the server against STAFF_ACCESS_CODE."
               />
 
               {staffError ? <HintText isInvalid>{staffError}</HintText> : null}
@@ -496,9 +523,10 @@ export function LoginGate({
                 <Button
                   type="submit"
                   variant="primary"
+                  disabled={staffLoading}
                   trailingIcon={RiArrowRightLine}
                 >
-                  Enter Staff Workspace
+                  {staffLoading ? "Verifying..." : "Enter Staff Workspace"}
                 </Button>
               </div>
             </form>

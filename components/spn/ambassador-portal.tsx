@@ -61,77 +61,82 @@ export function AmbassadorPortal() {
   }>({ postId: null, week: null });
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
   const [hydrated, setHydrated] = useState(false);
+  const [needsMigration, setNeedsMigration] = useState(false);
 
-  // Hydrate session, SPN posts, verifications, draft & submissions from localStorage on mount
+  // Hydrate draft & session from localStorage, then sync live data from Supabase via /api/spn/bootstrap
   useEffect(() => {
-    try {
-      const savedSession = window.localStorage.getItem(SESSION_STORAGE_KEY);
-      if (savedSession) {
-        const parsedSession = JSON.parse(savedSession) as PortalSession;
-        if (parsedSession && (parsedSession.role === "ambassador" || parsedSession.role === "staff")) {
-          setSession(parsedSession);
-          setActiveView(parsedSession.role === "staff" ? "cross-check" : "report");
+    let active = true;
+
+    const init = async () => {
+      try {
+        const savedSession = window.localStorage.getItem(SESSION_STORAGE_KEY);
+        if (savedSession) {
+          const parsedSession = JSON.parse(savedSession) as PortalSession;
+          if (
+            parsedSession &&
+            (parsedSession.role === "ambassador" ||
+              parsedSession.role === "staff")
+          ) {
+            setSession(parsedSession);
+            setActiveView(
+              parsedSession.role === "staff" ? "cross-check" : "report",
+            );
+          }
         }
-      }
 
-      const savedSpnPosts = window.localStorage.getItem(SPN_POSTS_STORAGE_KEY);
-      if (savedSpnPosts) {
-        const parsedPosts = JSON.parse(savedSpnPosts) as SpnCampaignPost[];
-        if (Array.isArray(parsedPosts) && parsedPosts.length > 0) {
-          setSpnPosts(parsedPosts);
+        const savedDraft = window.localStorage.getItem(DRAFT_STORAGE_KEY);
+        if (savedDraft) {
+          const parsed = JSON.parse(
+            savedDraft,
+          ) as Partial<AmbassadorReportFormData>;
+          setFormData((prev) => ({
+            ...prev,
+            ...parsed,
+            reportingWeek: normalizeReportingWeek(parsed.reportingWeek, "Week 1"),
+          }));
         }
+      } catch {
+        // Ignore localStorage read errors
       }
 
-      const savedVerifications = window.localStorage.getItem(
-        VERIFICATIONS_STORAGE_KEY,
-      );
-      if (savedVerifications) {
-        const parsedVer = JSON.parse(savedVerifications) as Record<
-          string,
-          StaffPostVerification
-        >;
-        if (parsedVer && typeof parsedVer === "object") {
-          setVerifications(parsedVer);
-        }
-      }
-
-      const savedDraft = window.localStorage.getItem(DRAFT_STORAGE_KEY);
-      if (savedDraft) {
-        const parsed = JSON.parse(savedDraft) as Partial<AmbassadorReportFormData>;
-        setFormData((prev) => ({
-          ...prev,
-          ...parsed,
-          reportingWeek: normalizeReportingWeek(parsed.reportingWeek, "Week 1"),
-        }));
-      }
-
-      const savedReports = window.localStorage.getItem(SUBMISSIONS_STORAGE_KEY);
-      if (savedReports) {
-        const parsedReports = JSON.parse(savedReports) as SubmittedReport[];
-        if (Array.isArray(parsedReports) && parsedReports.length > 0) {
-          const normalizedReports = parsedReports.map((r, idx) => {
-            if (r.isSample) {
-              const matchingSample = SAMPLE_SUBMITTED_REPORTS.find(
-                (s) => s.fullName === r.fullName,
+      try {
+        const res = await fetch("/api/spn/bootstrap", { cache: "no-store" });
+        if (res.ok && active) {
+          const data = (await res.json()) as {
+            needsMigration?: boolean;
+            posts?: SpnCampaignPost[];
+            reports?: SubmittedReport[];
+            verifications?: Record<string, StaffPostVerification>;
+            staffSession?: PortalSession | null;
+          };
+          setNeedsMigration(Boolean(data.needsMigration));
+          if (Array.isArray(data.posts)) setSpnPosts(data.posts);
+          if (Array.isArray(data.reports)) setReports(data.reports);
+          if (data.verifications) setVerifications(data.verifications);
+          if (data.staffSession) {
+            setSession(data.staffSession);
+            setActiveView("cross-check");
+            try {
+              window.localStorage.setItem(
+                SESSION_STORAGE_KEY,
+                JSON.stringify(data.staffSession),
               );
-              if (matchingSample) return matchingSample;
+            } catch {
+              // Ignore
             }
-            return {
-              ...r,
-              reportingWeek: normalizeReportingWeek(
-                r.reportingWeek,
-                `Week ${(idx % 8) + 1}`,
-              ),
-            };
-          });
-          setReports(normalizedReports);
+          }
         }
+      } catch {
+        // Fallback to localStorage / seeded defaults if network is unavailable
+      } finally {
+        if (active) setHydrated(true);
       }
-    } catch {
-      // Ignore storage read errors
-    } finally {
-      setHydrated(true);
-    }
+    };
+
+    void init();
+    return () => {
+      active = false;
+    };
   }, []);
 
   // Auto-save draft silently after hydration
@@ -186,11 +191,15 @@ export function AmbassadorPortal() {
   };
 
   const handleSignOut = () => {
+    const wasStaff = session?.role === "staff";
     setSession(null);
     try {
       window.localStorage.removeItem(SESSION_STORAGE_KEY);
     } catch {
       // Ignore
+    }
+    if (wasStaff) {
+      void fetch("/api/spn/staff-login", { method: "DELETE" });
     }
   };
 
@@ -257,6 +266,19 @@ export function AmbassadorPortal() {
       // Ignore storage errors
     }
 
+    void fetch("/api/spn/reports", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reports: [submitted] }),
+    }).then(async (res) => {
+      if (!res.ok) {
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        toast.error("Saved locally, but cloud sync failed", {
+          description: err.error ?? "Check your Supabase connection.",
+        });
+      }
+    });
+
     const fresh = createInitialFormData(getTodayIso());
     if (session?.role === "ambassador") {
       fresh.fullName = session.fullName;
@@ -291,6 +313,18 @@ export function AmbassadorPortal() {
     toast.success(
       `Imported ${imported.length} report${imported.length === 1 ? "" : "s"} from spreadsheet`,
     );
+    void fetch("/api/spn/reports", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        reports: imported,
+        replaceSamples: mode === "replace-samples",
+      }),
+    }).then(async (res) => {
+      if (!res.ok) {
+        toast.error("Imported locally, but cloud sync failed");
+      }
+    });
   };
 
   const handleAddSpnPosts = (newPosts: SpnCampaignPost[]) => {
@@ -301,6 +335,18 @@ export function AmbassadorPortal() {
     } catch {
       // Ignore
     }
+    void fetch("/api/spn/posts", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ posts: newPosts }),
+    }).then(async (res) => {
+      if (!res.ok) {
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        toast.error("Could not sync SPN posts to database", {
+          description: err.error ?? "Please sign in as Staff again.",
+        });
+      }
+    });
   };
 
   const handleDeleteSpnPost = (postId: string) => {
@@ -311,6 +357,13 @@ export function AmbassadorPortal() {
     } catch {
       // Ignore
     }
+    void fetch(`/api/spn/posts?id=${encodeURIComponent(postId)}`, {
+      method: "DELETE",
+    }).then(async (res) => {
+      if (!res.ok) {
+        toast.error("Could not delete post from database");
+      }
+    });
   };
 
   const handleUpsertVerification = (verification: StaffPostVerification) => {
@@ -328,6 +381,18 @@ export function AmbassadorPortal() {
     } catch {
       // Ignore
     }
+    void fetch("/api/spn/verifications", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ verification }),
+    }).then(async (res) => {
+      if (!res.ok) {
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        toast.error("Could not save verification to database", {
+          description: err.error ?? "Please sign in as Staff again.",
+        });
+      }
+    });
   };
 
   const visibleSubmissions = useMemo(() => {
@@ -390,6 +455,15 @@ export function AmbassadorPortal() {
 
       <div className="flex min-w-0 flex-1 flex-col">
         <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 sm:py-8">
+          {needsMigration && session.role === "staff" ? (
+            <div className="mb-5 rounded-2xl border border-border-button-default bg-status-yellow-background px-4 py-3 text-body-2-medium text-status-yellow-text">
+              Supabase project <strong>ngyouthsdgs-reporting</strong> is active, but the{" "}
+              <code className="font-mono">spn_posts</code> /{" "}
+              <code className="font-mono">spn_reports</code> /{" "}
+              <code className="font-mono">spn_verifications</code> tables haven&apos;t been created yet. Run{" "}
+              <code className="font-mono">supabase/migrations/20261202_spn_portal.sql</code> in the Supabase SQL Editor to enable multi-device sync.
+            </div>
+          ) : null}
           {activeView === "spn-posts" && session.role === "staff" ? (
             <SpnPostsManager
               spnPosts={spnPosts}
