@@ -38,7 +38,6 @@ import {
 import { toast } from "@/components/base/toast/toast";
 import { PlatformBadge } from "@/components/spn/platform-badge";
 import {
-  DEMO_AMBASSADOR_PRESETS,
   SOCIAL_PLATFORMS,
   buildAmbassadorPayoutRows,
   deriveVerificationStatus,
@@ -854,31 +853,13 @@ export function StaffCrosscheckDashboard({
                         onSubmit={handleManualLog}
                         className="flex flex-col gap-3 rounded-2xl border border-separator-border bg-background-secondary-default p-4"
                       >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex flex-col gap-0.5">
-                            <span className="text-body-medium text-text-primary">
-                              Log Ambassador Engagement Manually on This Post
-                            </span>
-                            <span className="text-caption-1-regular text-text-secondary">
-                              Found an ambassador who engaged on {activePost.platform} before submitting their weekly report? Record it here.
-                            </span>
-                          </div>
-                          <div className="flex flex-wrap gap-1.5">
-                            {DEMO_AMBASSADOR_PRESETS.map((p) => (
-                              <Button
-                                key={p.email}
-                                type="button"
-                                variant="ghost"
-                                size="xs"
-                                onClick={() => {
-                                  setManualName(p.fullName);
-                                  setManualEmail(p.email);
-                                }}
-                              >
-                                {p.fullName.split(" ")[0]}
-                              </Button>
-                            ))}
-                          </div>
+                        <div className="flex flex-col gap-0.5">
+                          <span className="text-body-medium text-text-primary">
+                            Log Ambassador Engagement Manually on This Post
+                          </span>
+                          <span className="text-caption-1-regular text-text-secondary">
+                            Found an ambassador who engaged on {activePost.platform} before submitting their weekly report? Record it here.
+                          </span>
                         </div>
 
                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

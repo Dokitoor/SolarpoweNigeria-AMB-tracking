@@ -149,11 +149,11 @@ export function SubmissionsDashboard({
         icon: RiFileList3Line,
         label: "Reports Logged",
         value: reports.length.toLocaleString(),
-        delta: `${userSubmittedCount} yours`,
+        delta: `${userSubmittedCount} submitted`,
         deltaColor: userSubmittedCount > 0 ? "lime" : "neutral",
         tone: "emerald",
         caption: "Across reporting weeks",
-        hint: "Includes your submitted reports stored locally alongside sample baseline entries.",
+        hint: "Weekly accountability reports submitted by ambassadors or imported from spreadsheets.",
       },
       {
         icon: RiMegaphoneLine,

@@ -27,15 +27,44 @@ function getSessionSecret(): string {
   );
 }
 
-export function getStaffAccessCode(): string {
-  return process.env.STAFF_ACCESS_CODE?.trim() || "SPN-STAFF-2026";
+export function getStaffInviteCode(): string | null {
+  return (
+    process.env.STAFF_ACCESS_CODE?.trim() ||
+    process.env.STAFF_INVITE_CODE?.trim() ||
+    null
+  );
+}
+
+export function hashStaffPassword(password: string): string {
+  const salt = crypto.randomBytes(16).toString("hex");
+  const derived = crypto.scryptSync(password, salt, 64).toString("hex");
+  return `${salt}:${derived}`;
+}
+
+export function verifyStaffPassword(password: string, stored: string): boolean {
+  const [salt, expectedHex] = stored.split(":");
+  if (!salt || !expectedHex) return false;
+  const derived = crypto.scryptSync(password, salt, 64);
+  const expected = Buffer.from(expectedHex, "hex");
+  if (derived.length !== expected.length) return false;
+  return crypto.timingSafeEqual(derived, expected);
 }
 
 export interface StaffCookiePayload {
+  staffId?: string;
   fullName: string;
   email: string;
   title: string;
   iat: number;
+}
+
+export interface SpnStaffUserRow {
+  id: string;
+  full_name: string;
+  email: string;
+  role_title: string;
+  password_hash: string;
+  created_at: string;
 }
 
 export function signStaffSession(payload: StaffCookiePayload): string {

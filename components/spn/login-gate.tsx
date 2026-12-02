@@ -4,16 +4,19 @@ import { useState } from "react";
 import {
   RiArrowLeftLine,
   RiArrowRightLine,
+  RiBriefcaseLine,
   RiFacebookCircleLine,
   RiInstagramLine,
   RiKeyLine,
   RiLinkedinBoxLine,
+  RiLockPasswordLine,
   RiMailLine,
   RiMapPinLine,
   RiPhoneLine,
   RiShieldUserLine,
   RiTwitterXLine,
   RiUser3Line,
+  RiUserAddLine,
   RiUserStarLine,
 } from "@remixicon/react";
 import { ThemeToggle } from "@/components/application/theme/theme-toggle";
@@ -23,13 +26,12 @@ import { ComboBox, ComboBoxItem } from "@/components/base/combobox/combobox";
 import { Divider } from "@/components/base/divider/divider";
 import { HintText } from "@/components/base/input/hint-text";
 import { Input } from "@/components/base/input/input";
-import { toast } from "@/components/base/toast/toast";
 import {
-  DEMO_AMBASSADOR_PRESETS,
-  type DemoAmbassadorPreset,
-  type PortalSession,
-  type SocialHandles,
-} from "@/lib/campaign-engagement";
+  SegmentedControl,
+  SegmentedControlItem,
+} from "@/components/base/segmented-control/segmented-control";
+import { toast } from "@/components/base/toast/toast";
+import type { PortalSession, SocialHandles } from "@/lib/campaign-engagement";
 import { NIGERIAN_STATES, isValidEmail } from "@/lib/report-schema";
 import { cx } from "@/utils/cx";
 
@@ -64,22 +66,15 @@ export function LoginGate({
   });
   const [ambError, setAmbError] = useState<string | null>(null);
 
-  // Staff fields
+  // Staff login / signup fields
+  const [staffMode, setStaffMode] = useState<"login" | "signup">("login");
   const [staffName, setStaffName] = useState("");
   const [staffEmail, setStaffEmail] = useState("");
-  const [staffCode, setStaffCode] = useState("");
+  const [staffTitle, setStaffTitle] = useState("");
+  const [staffPassword, setStaffPassword] = useState("");
+  const [staffInviteCode, setStaffInviteCode] = useState("");
   const [staffError, setStaffError] = useState<string | null>(null);
   const [staffLoading, setStaffLoading] = useState(false);
-
-  const applyPresetAmbassador = (preset: DemoAmbassadorPreset) => {
-    setAmbName(preset.fullName);
-    setAmbEmail(preset.email);
-    setAmbPhone(preset.whatsappPhone);
-    setAmbState(preset.stateOfResidence);
-    setHandles({ ...preset.handles });
-    setShowHandles(true);
-    setAmbError(null);
-  };
 
   const handleAmbassadorSubmit = (event: React.FormEvent) => {
     event.preventDefault();
@@ -111,68 +106,72 @@ export function LoginGate({
     toast.success(`Signed in as ${ambName.trim()}`);
   };
 
-  const submitStaffLogin = async (payload: {
-    fullName: string;
-    email: string;
-    passcode: string;
-  }) => {
-    setStaffLoading(true);
+  const handleStaffSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
     setStaffError(null);
+
+    if (staffMode === "signup" && !staffName.trim()) {
+      setStaffError("Enter your full name.");
+      return;
+    }
+    if (!staffEmail.trim() || !isValidEmail(staffEmail)) {
+      setStaffError("Enter a valid work email address.");
+      return;
+    }
+    if (!staffPassword) {
+      setStaffError("Enter your password.");
+      return;
+    }
+    if (staffMode === "signup" && staffPassword.length < 8) {
+      setStaffError("Password must be at least 8 characters.");
+      return;
+    }
+    if (staffMode === "signup" && !staffInviteCode.trim()) {
+      setStaffError("Enter your SPN organization invite code.");
+      return;
+    }
+
+    setStaffLoading(true);
     try {
       const res = await fetch("/api/spn/staff-login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          fullName: payload.fullName,
-          email: payload.email,
-          title: "Campaign Verification Lead",
-          passcode: payload.passcode,
-        }),
+        body: JSON.stringify(
+          staffMode === "signup"
+            ? {
+                mode: "signup",
+                fullName: staffName.trim(),
+                email: staffEmail.trim(),
+                title: staffTitle.trim() || "Campaign Staff",
+                password: staffPassword,
+                inviteCode: staffInviteCode.trim(),
+              }
+            : {
+                mode: "login",
+                email: staffEmail.trim(),
+                password: staffPassword,
+              },
+        ),
       });
       const json = (await res.json()) as {
         error?: string;
         session?: PortalSession;
       };
       if (!res.ok || !json.session) {
-        setStaffError(json.error ?? "Unable to verify staff passcode.");
+        setStaffError(json.error ?? "Unable to sign in.");
         return;
       }
       onSignIn(json.session);
-      toast.success("Signed in to Staff Workspace");
+      toast.success(
+        staffMode === "signup"
+          ? "Staff account created & signed in"
+          : `Welcome back, ${json.session.fullName}`,
+      );
     } catch {
-      setStaffError("Network error verifying staff login. Please try again.");
+      setStaffError("Network error connecting to the server. Please try again.");
     } finally {
       setStaffLoading(false);
     }
-  };
-
-  const handleStaffSubmit = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (!staffName.trim()) {
-      setStaffError("Enter your staff name.");
-      return;
-    }
-    if (!staffEmail.trim() || !isValidEmail(staffEmail)) {
-      setStaffError("Enter a valid staff email address.");
-      return;
-    }
-    if (!staffCode.trim()) {
-      setStaffError("Enter the staff access passcode.");
-      return;
-    }
-    await submitStaffLogin({
-      fullName: staffName.trim(),
-      email: staffEmail.trim(),
-      passcode: staffCode.trim(),
-    });
-  };
-
-  const handleDemoStaffSignIn = async () => {
-    await submitStaffLogin({
-      fullName: "SPN Campaign Desk",
-      email: "campaigns@solarpowernigeria.ng",
-      passcode: "SPN-STAFF-2026",
-    });
   };
 
   return (
@@ -217,7 +216,7 @@ export function LoginGate({
                   Welcome to the SPN Campaign Portal
                 </h1>
                 <p className="max-w-md text-body-regular text-text-secondary">
-                  Select your role below to log weekly reports, track campaign posts, or verify ambassador engagements.
+                  Select your role below to submit your weekly accountability report or manage campaign verification.
                 </p>
               </div>
 
@@ -246,7 +245,7 @@ export function LoginGate({
                       Ambassador Login
                     </span>
                     <span className="text-body-2-regular text-text-secondary">
-                      Submit your weekly report, upload OCR screenshots, and check off SPN posts you liked, commented on, or reshared.
+                      Submit your weekly report, upload OCR screenshots, and tick SPN posts you liked, commented on, or reshared.
                     </span>
                   </div>
                 </button>
@@ -274,7 +273,7 @@ export function LoginGate({
                       Staff Team Login
                     </span>
                     <span className="text-body-2-regular text-text-secondary">
-                      Drop weekly Solar Power Nigeria posts across X, LinkedIn, FB &amp; IG, cross-check accounts, and verify payouts.
+                      Sign in or create your staff account to post weekly SPN links, cross-check handles, and verify payouts.
                     </span>
                   </div>
                 </button>
@@ -283,7 +282,7 @@ export function LoginGate({
               <div className="flex flex-wrap items-center justify-center gap-3 border-t border-separator-border pt-4 text-caption-1-regular text-text-tertiary tabular-nums">
                 <span>{spnPostCount} SPN posts logged</span>
                 <span>·</span>
-                <span>{submissionCount} reports on record</span>
+                <span>{submissionCount} reports submitted</span>
                 <span>·</span>
                 <span>X · LinkedIn · Facebook · Instagram</span>
               </div>
@@ -311,35 +310,17 @@ export function LoginGate({
 
               <div className="flex flex-col gap-1">
                 <h1 className="text-title-2-semibold text-text-primary">
-                  Sign in as an Ambassador
+                  Ambassador Sign In
                 </h1>
                 <p className="text-body-regular text-text-secondary">
-                  Enter your details or pick a sample ambassador below to pre-fill your weekly report.
+                  Enter your details to pre-fill your weekly report and track your SPN post engagements.
                 </p>
-              </div>
-
-              {/* Sample presets */}
-              <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-background-secondary-default p-3">
-                <span className="text-caption-1-semibold text-text-secondary">
-                  Sample accounts:
-                </span>
-                {DEMO_AMBASSADOR_PRESETS.map((preset) => (
-                  <Button
-                    key={preset.email}
-                    type="button"
-                    variant="secondary"
-                    size="xs"
-                    onClick={() => applyPresetAmbassador(preset)}
-                  >
-                    {preset.fullName}
-                  </Button>
-                ))}
               </div>
 
               <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
                 <Input
                   label="Full Name"
-                  placeholder="e.g. Chidinma Okafor"
+                  placeholder="Enter your full name"
                   leadingIcon={RiUser3Line}
                   isRequired
                   value={ambName}
@@ -348,7 +329,7 @@ export function LoginGate({
                 <Input
                   label="Email Address"
                   type="email"
-                  placeholder="ambassador@example.ng"
+                  placeholder="you@example.com"
                   leadingIcon={RiMailLine}
                   isRequired
                   value={ambEmail}
@@ -464,69 +445,131 @@ export function LoginGate({
                 </Chip>
               </div>
 
-              <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-col gap-1">
                   <h1 className="text-title-2-semibold text-text-primary">
-                    Sign in to Staff Workspace
+                    {staffMode === "login"
+                      ? "Staff Account Sign In"
+                      : "Create Staff Account"}
                   </h1>
                   <p className="text-body-regular text-text-secondary">
-                    Log SPN campaign posts and cross-check ambassador engagements.
+                    {staffMode === "login"
+                      ? "Sign in with your personal SPN staff email and password."
+                      : "Register your own staff login using the organization invite code."}
                   </p>
                 </div>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="small"
-                  disabled={staffLoading}
-                  onClick={handleDemoStaffSignIn}
+
+                <SegmentedControl
+                  aria-label="Staff authentication mode"
+                  selectedKeys={new Set([staffMode])}
+                  onSelectionChange={(keys) => {
+                    const next = Array.from(keys)[0] as
+                      | "login"
+                      | "signup"
+                      | undefined;
+                    if (next) {
+                      setStaffMode(next);
+                      setStaffError(null);
+                    }
+                  }}
                 >
-                  1-Click Demo Staff
-                </Button>
+                  <SegmentedControlItem id="login">
+                    Sign In
+                  </SegmentedControlItem>
+                  <SegmentedControlItem id="signup" className="gap-1.5">
+                    <RiUserAddLine className="size-3.5" aria-hidden />
+                    <span>Sign Up</span>
+                  </SegmentedControlItem>
+                </SegmentedControl>
               </div>
+
+              {staffMode === "signup" ? (
+                <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                  <Input
+                    label="Full Name"
+                    placeholder="Your full name"
+                    leadingIcon={RiUser3Line}
+                    isRequired
+                    value={staffName}
+                    onChange={setStaffName}
+                  />
+                  <Input
+                    label="Role / Title"
+                    placeholder="e.g. Campaign Coordinator"
+                    leadingIcon={RiBriefcaseLine}
+                    value={staffTitle}
+                    onChange={setStaffTitle}
+                  />
+                </div>
+              ) : null}
 
               <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
                 <Input
-                  label="Staff Name"
-                  placeholder="e.g. Sadiq Abdullahi"
-                  leadingIcon={RiUser3Line}
-                  isRequired
-                  value={staffName}
-                  onChange={setStaffName}
-                />
-                <Input
-                  label="Staff Email"
+                  label="Work Email"
                   type="email"
-                  placeholder="name@solarpowernigeria.ng"
+                  placeholder="you@solarpowernigeria.ng"
                   leadingIcon={RiMailLine}
                   isRequired
                   value={staffEmail}
                   onChange={setStaffEmail}
                 />
+                <Input
+                  label={staffMode === "signup" ? "Create Password" : "Password"}
+                  type="password"
+                  placeholder={
+                    staffMode === "signup"
+                      ? "Minimum 8 characters"
+                      : "Enter your password"
+                  }
+                  leadingIcon={RiLockPasswordLine}
+                  isRequired
+                  value={staffPassword}
+                  onChange={setStaffPassword}
+                />
               </div>
 
-              <Input
-                label="Staff Access Passcode"
-                type="password"
-                placeholder="Enter staff code"
-                leadingIcon={RiKeyLine}
-                isRequired
-                value={staffCode}
-                onChange={setStaffCode}
-                hint="Verified securely on the server against STAFF_ACCESS_CODE."
-              />
+              {staffMode === "signup" ? (
+                <Input
+                  label="Organization Invite Code"
+                  type="password"
+                  placeholder="Enter your SPN team invite code"
+                  leadingIcon={RiKeyLine}
+                  isRequired
+                  value={staffInviteCode}
+                  onChange={setStaffInviteCode}
+                  hint="Ask your campaign lead for the organization invite code to activate a staff account."
+                />
+              ) : null}
 
               {staffError ? <HintText isInvalid>{staffError}</HintText> : null}
 
               <Divider />
 
-              <div className="flex justify-end">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStaffMode(staffMode === "login" ? "signup" : "login");
+                    setStaffError(null);
+                  }}
+                  className="text-body-2-medium text-accent-600 hover:underline"
+                >
+                  {staffMode === "login"
+                    ? "First time here? Create your staff account"
+                    : "Already have a staff account? Sign in"}
+                </button>
+
                 <Button
                   type="submit"
                   variant="primary"
                   disabled={staffLoading}
                   trailingIcon={RiArrowRightLine}
                 >
-                  {staffLoading ? "Verifying..." : "Enter Staff Workspace"}
+                  {staffLoading
+                    ? "Please wait..."
+                    : staffMode === "signup"
+                      ? "Create Staff Account"
+                      : "Sign In to Staff Workspace"}
                 </Button>
               </div>
             </form>

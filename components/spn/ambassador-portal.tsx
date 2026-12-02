@@ -11,8 +11,6 @@ import { StaffCrosscheckDashboard } from "@/components/spn/staff-crosscheck-dash
 import { SubmissionsDashboard } from "@/components/spn/submissions-dashboard";
 import { WeeklyReportForm } from "@/components/spn/weekly-report-form";
 import {
-  SAMPLE_SPN_POSTS,
-  SAMPLE_VERIFICATIONS,
   getAmbassadorKey,
   getVerificationKey,
   hasAnyClaim,
@@ -21,18 +19,17 @@ import {
   type StaffPostVerification,
 } from "@/lib/campaign-engagement";
 import {
-  SAMPLE_SUBMITTED_REPORTS,
   createInitialFormData,
   normalizeReportingWeek,
   type AmbassadorReportFormData,
   type SubmittedReport,
 } from "@/lib/report-schema";
 
-const DRAFT_STORAGE_KEY = "spn:ambassador-report-draft:v1";
-const SUBMISSIONS_STORAGE_KEY = "spn:ambassador-submissions:v1";
-const SESSION_STORAGE_KEY = "spn:portal-session:v1";
-const SPN_POSTS_STORAGE_KEY = "spn:campaign-posts:v1";
-const VERIFICATIONS_STORAGE_KEY = "spn:post-verifications:v1";
+const DRAFT_STORAGE_KEY = "spn:ambassador-report-draft:v2";
+const SUBMISSIONS_STORAGE_KEY = "spn:ambassador-submissions:v2";
+const SESSION_STORAGE_KEY = "spn:portal-session:v2";
+const SPN_POSTS_STORAGE_KEY = "spn:campaign-posts:v2";
+const VERIFICATIONS_STORAGE_KEY = "spn:post-verifications:v2";
 
 function getTodayIso(): string {
   try {
@@ -48,13 +45,11 @@ export function AmbassadorPortal() {
   const [formData, setFormData] = useState<AmbassadorReportFormData>(() =>
     createInitialFormData(getTodayIso()),
   );
-  const [reports, setReports] = useState<SubmittedReport[]>(
-    SAMPLE_SUBMITTED_REPORTS,
-  );
-  const [spnPosts, setSpnPosts] = useState<SpnCampaignPost[]>(SAMPLE_SPN_POSTS);
+  const [reports, setReports] = useState<SubmittedReport[]>([]);
+  const [spnPosts, setSpnPosts] = useState<SpnCampaignPost[]>([]);
   const [verifications, setVerifications] = useState<
     Record<string, StaffPostVerification>
-  >(SAMPLE_VERIFICATIONS);
+  >({});
   const [crossCheckFocus, setCrossCheckFocus] = useState<{
     postId: string | null;
     week: string | null;
@@ -458,10 +453,11 @@ export function AmbassadorPortal() {
           {needsMigration && session.role === "staff" ? (
             <div className="mb-5 rounded-2xl border border-border-button-default bg-status-yellow-background px-4 py-3 text-body-2-medium text-status-yellow-text">
               Supabase project <strong>ngyouthsdgs-reporting</strong> is active, but the{" "}
+              <code className="font-mono">spn_staff_users</code> /{" "}
               <code className="font-mono">spn_posts</code> /{" "}
               <code className="font-mono">spn_reports</code> /{" "}
               <code className="font-mono">spn_verifications</code> tables haven&apos;t been created yet. Run{" "}
-              <code className="font-mono">supabase/migrations/20261202_spn_portal.sql</code> in the Supabase SQL Editor to enable multi-device sync.
+              <code className="font-mono">supabase/migrations/20261202_spn_portal.sql</code> in the Supabase SQL Editor to enable multi-device sync and staff signup.
             </div>
           ) : null}
           {activeView === "spn-posts" && session.role === "staff" ? (
